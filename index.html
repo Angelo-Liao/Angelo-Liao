@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>番茄鐘 + 任務進度管理</title>
+  <style>
+    :root {
+      --card: #ffffff;
+      --primary: #e74c3c;
+      --primary-dark: #c0392b;
+      --text: #2c3e50;
+      --muted: #7f8c8d;
+      --done: #27ae60;
+      --border: #e5e9f2;
+      --active: #3498db;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      background: linear-gradient(160deg, #eef2ff 0%, #f9f5ff 45%, #fff4f4 100%);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+
+    .app {
+      width: min(1080px, 100%);
+      display: grid;
+      grid-template-columns: 1fr 1.2fr;
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--card);
+      border-radius: 18px;
+      box-shadow: 0 10px 30px rgba(52, 73, 94, 0.08);
+      border: 1px solid var(--border);
+      padding: 24px;
+    }
+
+    h1, h2, h3 { margin: 0 0 14px; }
+    h1 { font-size: 1.5rem; }
+    h2 { font-size: 1.2rem; }
+    h3 { font-size: 1rem; color: var(--muted); }
+
+    .mode { font-size: 0.95rem; color: var(--muted); margin-bottom: 10px; }
+    .timer {
+      font-size: clamp(2.4rem, 7vw, 3.8rem);
+      font-weight: 700;
+      text-align: center;
+      letter-spacing: 0.08em;
+      margin: 10px 0 18px;
+    }
+
+    .controls, .inline-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+      margin-bottom: 16px;
+    }
+
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .small { padding: 6px 10px; font-size: 0.8rem; }
+    .primary { background: var(--primary); color: #fff; }
+    .primary:hover { background: var(--primary-dark); }
+    .secondary { background: #ecf0f1; color: var(--text); }
+    .active { background: var(--active); color: #fff; }
+
+    .settings, .todo-form {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .todo-form { margin-bottom: 12px; }
+
+    .todo-form .task-name { grid-column: 1 / -1; }
+
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    input[type="number"], input[type="text"], select {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 0.92rem;
+      background: #fff;
+    }
+
+    .todo-toolbar {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .todo-toolbar > * { flex: 1; min-width: 130px; }
+
+    ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 10px;
+      max-height: 420px;
+      overflow: auto;
+    }
+
+    .todo-item {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      display: grid;
+      gap: 8px;
+    }
+
+    .todo-item.done { border-color: rgba(39, 174, 96, 0.45); background: rgba(39, 174, 96, 0.08); }
+    .todo-item.current { border-color: rgba(52, 152, 219, 0.55); box-shadow: inset 0 0 0 1px rgba(52, 152, 219, 0.25); }
+
+    .todo-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .todo-title { font-weight: 700; }
+    .todo-item.done .todo-title { text-decoration: line-through; color: var(--done); }
+
+    .progress {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: #edf1f7;
+      overflow: hidden;
+    }
+
+    .progress > span {
+      display: block;
+      height: 100%;
+      background: linear-gradient(90deg, #ff7668, #ff4c3c);
+    }
+
+    .todo-meta { font-size: 0.84rem; color: var(--muted); }
+
+    .stats {
+      margin-top: 12px;
+      font-size: 0.9rem;
+      color: var(--muted);
+      border-top: 1px dashed var(--border);
+      padding-top: 10px;
+      display: grid;
+      gap: 6px;
+    }
+
+    @media (max-width: 900px) {
+      .app { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="card">
+      <h1>🍅 番茄鐘</h1>
+      <p class="mode" id="modeLabel">專注時間</p>
+      <div class="timer" id="timerDisplay">25:00</div>
+      <p class="mode" id="currentTaskLabel">目前未綁定任務</p>
+
+      <div class="controls">
+        <button class="primary" id="startBtn">開始</button>
+        <button class="secondary" id="pauseBtn">暫停</button>
+        <button class="secondary" id="resetBtn">重設</button>
+        <button class="secondary" id="skipBtn">切換模式</button>
+      </div>
+
+      <div class="settings">
+        <div>
+          <label for="focusInput">專注（分鐘）</label>
+          <input id="focusInput" type="number" min="1" max="120" value="25" />
+        </div>
+        <div>
+          <label for="breakInput">休息（分鐘）</label>
+          <input id="breakInput" type="number" min="1" max="60" value="5" />
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>📝 任務管理（含進度追蹤）</h2>
+      <form class="todo-form" id="todoForm">
+        <div class="task-name">
+          <label for="todoInput">任務名稱</label>
+          <input id="todoInput" type="text" placeholder="例如：整理提案簡報" maxlength="120" required />
+        </div>
+        <div>
+          <label for="targetInput">預計番茄鐘數</label>
+          <input id="targetInput" type="number" min="1" max="20" value="4" />
+        </div>
+        <div style="display:flex; align-items:end;">
+          <button type="submit" class="primary" style="width:100%;">新增任務</button>
+        </div>
+      </form>
+
+      <div class="todo-toolbar">
+        <select id="filterSelect">
+          <option value="all">全部任務</option>
+          <option value="active">進行中</option>
+          <option value="done">已完成</option>
+        </select>
+        <button id="clearDoneBtn" class="secondary">清除已完成</button>
+      </div>
+
+      <ul id="todoList"></ul>
+      <div class="stats" id="stats"></div>
+    </section>
+  </main>
+
+  <script>
+    const timerDisplay = document.getElementById('timerDisplay');
+    const modeLabel = document.getElementById('modeLabel');
+    const currentTaskLabel = document.getElementById('currentTaskLabel');
+    const startBtn = document.getElementById('startBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const skipBtn = document.getElementById('skipBtn');
+    const focusInput = document.getElementById('focusInput');
+    const breakInput = document.getElementById('breakInput');
+
+    const todoForm = document.getElementById('todoForm');
+    const todoInput = document.getElementById('todoInput');
+    const targetInput = document.getElementById('targetInput');
+    const filterSelect = document.getElementById('filterSelect');
+    const clearDoneBtn = document.getElementById('clearDoneBtn');
+    const todoList = document.getElementById('todoList');
+    const stats = document.getElementById('stats');
+
+    let isFocusMode = true;
+    let timeLeft = Number(focusInput.value) * 60;
+    let timerId = null;
+    let currentTaskId = null;
+
+    const todos = [];
+
+    function formatTime(totalSeconds) {
+      const min = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
+      const sec = String(totalSeconds % 60).padStart(2, '0');
+      return `${min}:${sec}`;
+    }
+
+    function findCurrentTask() {
+      return todos.find(todo => todo.id === currentTaskId) || null;
+    }
+
+    function updateCurrentTaskLabel() {
+      const task = findCurrentTask();
+      currentTaskLabel.textContent = task
+        ? `目前任務：${task.text}（${task.progress}/${task.target}）`
+        : '目前未綁定任務';
+    }
+
+    function updateTimerDisplay() {
+      timerDisplay.textContent = formatTime(timeLeft);
+      modeLabel.textContent = isFocusMode ? '專注時間' : '休息時間';
+      document.title = `${isFocusMode ? '專注' : '休息'} ${formatTime(timeLeft)} | 番茄鐘`;
+      updateCurrentTaskLabel();
+    }
+
+    function stopTimer() {
+      if (timerId) {
+        clearInterval(timerId);
+        timerId = null;
+      }
+    }
+
+    function completeFocusedSession() {
+      const task = findCurrentTask();
+      if (!task || task.done) return;
+      task.progress = Math.min(task.target, task.progress + 1);
+      if (task.progress >= task.target) {
+        task.done = true;
+        task.completedAt = new Date().toLocaleString('zh-Hant');
+      }
+      renderTodos();
+    }
+
+    function switchMode() {
+      isFocusMode = !isFocusMode;
+      timeLeft = Number(isFocusMode ? focusInput.value : breakInput.value) * 60;
+      updateTimerDisplay();
+    }
+
+    function startTimer() {
+      if (timerId) return;
+      timerId = setInterval(() => {
+        if (timeLeft <= 0) {
+          stopTimer();
+          if (isFocusMode) {
+            completeFocusedSession();
+          }
+          alert(isFocusMode ? '專注時間結束，已記錄一次進度！' : '休息結束，回來專注吧！');
+          switchMode();
+          return;
+        }
+        timeLeft -= 1;
+        updateTimerDisplay();
+      }, 1000);
+    }
+
+    function resetTimer() {
+      stopTimer();
+      timeLeft = Number(isFocusMode ? focusInput.value : breakInput.value) * 60;
+      updateTimerDisplay();
+    }
+
+    function setCurrentTask(id) {
+      currentTaskId = id;
+      renderTodos();
+      updateTimerDisplay();
+    }
+
+    function changeTaskProgress(index, delta) {
+      const task = todos[index];
+      task.progress = Math.max(0, Math.min(task.target, task.progress + delta));
+      task.done = task.progress >= task.target;
+      if (task.done && !task.completedAt) {
+        task.completedAt = new Date().toLocaleString('zh-Hant');
+      }
+      if (!task.done) {
+        task.completedAt = '';
+      }
+      renderTodos();
+      updateCurrentTaskLabel();
+    }
+
+    function getFilteredTodos() {
+      const filter = filterSelect.value;
+      if (filter === 'active') return todos.filter(todo => !todo.done);
+      if (filter === 'done') return todos.filter(todo => todo.done);
+      return todos;
+    }
+
+    function renderTodos() {
+      todoList.innerHTML = '';
+      const filtered = getFilteredTodos();
+
+      filtered.forEach((todo) => {
+        const index = todos.findIndex(item => item.id === todo.id);
+        const percent = Math.round((todo.progress / todo.target) * 100);
+
+        const item = document.createElement('li');
+        item.className = `todo-item ${todo.done ? 'done' : ''} ${currentTaskId === todo.id ? 'current' : ''}`;
+
+        const top = document.createElement('div');
+        top.className = 'todo-top';
+
+        const title = document.createElement('div');
+        title.className = 'todo-title';
+        title.textContent = todo.text;
+
+        const meta = document.createElement('div');
+        meta.className = 'todo-meta';
+        meta.textContent = `${todo.progress}/${todo.target} 顆番茄鐘（${percent}%）`;
+
+        top.append(title, meta);
+
+        const progress = document.createElement('div');
+        progress.className = 'progress';
+        const fill = document.createElement('span');
+        fill.style.width = `${percent}%`;
+        progress.appendChild(fill);
+
+        const actions = document.createElement('div');
+        actions.className = 'inline-actions';
+
+        const focusBtn = document.createElement('button');
+        focusBtn.className = `${currentTaskId === todo.id ? 'active' : 'secondary'} small`;
+        focusBtn.textContent = currentTaskId === todo.id ? '已綁定' : '設為目前任務';
+        focusBtn.addEventListener('click', () => setCurrentTask(todo.id));
+
+        const minusBtn = document.createElement('button');
+        minusBtn.className = 'secondary small';
+        minusBtn.textContent = '-1';
+        minusBtn.addEventListener('click', () => changeTaskProgress(index, -1));
+
+        const plusBtn = document.createElement('button');
+        plusBtn.className = 'secondary small';
+        plusBtn.textContent = '+1';
+        plusBtn.addEventListener('click', () => changeTaskProgress(index, 1));
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.className = 'secondary small';
+        deleteBtn.textContent = '刪除';
+        deleteBtn.addEventListener('click', () => {
+          if (currentTaskId === todo.id) currentTaskId = null;
+          todos.splice(index, 1);
+          renderTodos();
+          updateCurrentTaskLabel();
+        });
+
+        actions.append(focusBtn, minusBtn, plusBtn, deleteBtn);
+
+        item.append(top, progress, actions);
+
+        if (todo.completedAt) {
+          const completed = document.createElement('div');
+          completed.className = 'todo-meta';
+          completed.textContent = `完成時間：${todo.completedAt}`;
+          item.appendChild(completed);
+        }
+
+        todoList.appendChild(item);
+      });
+
+      const doneCount = todos.filter(todo => todo.done).length;
+      const activeCount = todos.length - doneCount;
+      const totalTarget = todos.reduce((sum, task) => sum + task.target, 0);
+      const totalProgress = todos.reduce((sum, task) => sum + task.progress, 0);
+      const overallPercent = totalTarget ? Math.round((totalProgress / totalTarget) * 100) : 0;
+
+      stats.innerHTML = `
+        <div>任務總數：${todos.length}（進行中 ${activeCount} / 已完成 ${doneCount}）</div>
+        <div>番茄鐘總進度：${totalProgress}/${totalTarget}（${overallPercent}%）</div>
+      `;
+    }
+
+    startBtn.addEventListener('click', startTimer);
+    pauseBtn.addEventListener('click', stopTimer);
+    resetBtn.addEventListener('click', resetTimer);
+    skipBtn.addEventListener('click', () => {
+      stopTimer();
+      switchMode();
+    });
+
+    focusInput.addEventListener('change', () => {
+      if (isFocusMode) resetTimer();
+    });
+
+    breakInput.addEventListener('change', () => {
+      if (!isFocusMode) resetTimer();
+    });
+
+    filterSelect.addEventListener('change', renderTodos);
+
+    clearDoneBtn.addEventListener('click', () => {
+      const remaining = todos.filter(todo => !todo.done);
+      todos.length = 0;
+      todos.push(...remaining);
+      if (!findCurrentTask()) {
+        currentTaskId = null;
+      }
+      renderTodos();
+      updateCurrentTaskLabel();
+    });
+
+    todoForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const text = todoInput.value.trim();
+      const target = Number(targetInput.value);
+      if (!text || Number.isNaN(target) || target <= 0) return;
+      todos.push({
+        id: Date.now() + Math.random(),
+        text,
+        target,
+        progress: 0,
+        done: false,
+        completedAt: ''
+      });
+      if (!currentTaskId) {
+        currentTaskId = todos[todos.length - 1].id;
+      }
+      todoInput.value = '';
+      targetInput.value = '4';
+      renderTodos();
+      updateCurrentTaskLabel();
+    });
+
+    updateTimerDisplay();
+    renderTodos();
+  </script>
+</body>
+</html>
